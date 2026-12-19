@@ -1,4 +1,6 @@
 const incidentService = require('../services/incident.service');
+const triageService = require('../services/triage.service');
+const ApiError = require('../utils/ApiError');
 
 async function list(req, res) {
   const { data, meta } = await incidentService.listIncidents(req.valid.query);
@@ -29,4 +31,16 @@ async function update(req, res) {
   res.json({ data: await incidentService.updateIncident(req.valid.params.number, req.user, req.valid.body) });
 }
 
-module.exports = { list, get, acknowledge, resolve, reopen, addNote, update };
+/** Re-runs triage on demand (e.g. after more alerts arrived). Waits for the result. */
+async function triage(req, res) {
+  const incident = await incidentService.findByNumber(req.valid.params.number);
+  res.json({ data: await triageService.triageIncident(incident._id) });
+}
+
+async function triageFeedback(req, res) {
+  const incident = await incidentService.findByNumber(req.valid.params.number);
+  if (incident.ai?.status !== 'ready') throw ApiError.conflict('There is no triage result to rate yet');
+  res.json({ data: await triageService.setFeedback(incident, req.valid.body.helpful) });
+}
+
+module.exports = { list, get, acknowledge, resolve, reopen, addNote, update, triage, triageFeedback };

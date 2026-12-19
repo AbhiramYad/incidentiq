@@ -14,5 +14,7 @@ router.post('/:number/acknowledge', validate({ params: v.numberParams }), contro
 router.post('/:number/resolve', validate({ params: v.numberParams, body: v.resolveSchema }), controller.resolve);
 router.post('/:number/reopen', validate({ params: v.numberParams }), controller.reopen);
 router.post('/:number/notes', validate({ params: v.numberParams, body: v.noteSchema }), controller.addNote);
+router.post('/:number/triage', validate({ params: v.numberParams }), controller.triage);
+router.post('/:number/triage/feedback', validate({ params: v.numberParams, body: v.feedbackSchema }), controller.triageFeedback);
 
 module.exports = router;
