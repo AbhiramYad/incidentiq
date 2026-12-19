@@ -119,10 +119,15 @@ async function setFeedback(incident, helpful) {
  * ------------------------------------------------------------------ */
 const pending = new Map(); // incidentId -> { timer, firstAt }
 
-function schedule(incidentId, { debounce }) {
+/**
+ * Triage always runs AI_TRIAGE_DELAY_MS after it is scheduled, never immediately.
+ * postponeIfWaiting: true pushes an already-waiting run back (more alerts are still
+ * arriving), capped at 3x the delay; false leaves a waiting run as it is.
+ */
+function schedule(incidentId, { postponeIfWaiting }) {
   const key = String(incidentId);
   const existing = pending.get(key);
-  if (existing && !debounce) return;
+  if (existing && !postponeIfWaiting) return;
   const maxWait = env.AI_TRIAGE_DELAY_MS * 3;
   if (existing) {
     if (Date.now() - existing.firstAt >= maxWait) return; // don't postpone forever
@@ -141,17 +146,19 @@ function schedule(incidentId, { debounce }) {
 }
 
 function startTriageScheduler() {
-  incidentEvents.on('incident:created', ({ incidentId }) => schedule(incidentId, { debounce: false }));
-  incidentEvents.on('incident:reopened', ({ incidentId }) => schedule(incidentId, { debounce: false }));
+  incidentEvents.on('incident:created', ({ incidentId }) => schedule(incidentId, { postponeIfWaiting: false }));
+  incidentEvents.on('incident:reopened', ({ incidentId }) => schedule(incidentId, { postponeIfWaiting: false }));
+  // Only postpones a run that is still waiting. Once triage has run, new alerts
+  // just mark it stale (see bumpIncident) and the engineer can re-run it.
   incidentEvents.on('incident:alerts-changed', ({ incidentId }) => {
-    if (pending.has(String(incidentId))) schedule(incidentId, { debounce: true });
+    if (pending.has(String(incidentId))) schedule(incidentId, { postponeIfWaiting: true });
   });
 }
 
 /** After a restart, triage anything that was still waiting. */
 async function recoverPendingTriage() {
   const waiting = await Incident.find({ 'ai.status': 'pending' }).select('_id').limit(50);
-  waiting.forEach((i) => schedule(i._id, { debounce: false }));
+  waiting.forEach((i) => schedule(i._id, { postponeIfWaiting: false }));
   return waiting.length;
 }
 
