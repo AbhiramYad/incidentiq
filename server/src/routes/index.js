@@ -1,5 +1,6 @@
 const { Router } = require('express');
 const mongoose = require('mongoose');
+const authRoutes = require('./auth.routes');
 
 const router = Router();
 
@@ -10,5 +11,7 @@ router.get('/health', (_req, res) => {
     time: new Date().toISOString(),
   });
 });
+
+router.use('/auth', authRoutes);
 
 module.exports = router;
