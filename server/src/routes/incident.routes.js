@@ -3,6 +3,7 @@ const validate = require('../middleware/validate');
 const { requireAuth } = require('../middleware/auth');
 const v = require('../validators/incident.validator');
 const controller = require('../controllers/incident.controller');
+const postMortemRoutes = require('./postmortem.routes');
 
 const router = Router();
 router.use(requireAuth);
@@ -16,5 +17,7 @@ router.post('/:number/reopen', validate({ params: v.numberParams }), controller.
 router.post('/:number/notes', validate({ params: v.numberParams, body: v.noteSchema }), controller.addNote);
 router.post('/:number/triage', validate({ params: v.numberParams }), controller.triage);
 router.post('/:number/triage/feedback', validate({ params: v.numberParams, body: v.feedbackSchema }), controller.triageFeedback);
+
+router.use('/:number/postmortem', postMortemRoutes);
 
 module.exports = router;
