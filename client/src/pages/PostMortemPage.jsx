@@ -160,6 +160,7 @@ export default function PostMortemPage() {
   const [fieldErrors, setFieldErrors] = useState({});
   const [busy, setBusy] = useState(null);
   const [savedAt, setSavedAt] = useState(null);
+  const [downloading, setDownloading] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -195,6 +196,27 @@ export default function PostMortemPage() {
     setFieldErrors((errs) => ({ ...errs, [field]: undefined }));
     setDirty(true);
   };
+
+  /** Downloads the last saved version as a .md file. */
+  async function downloadMarkdown() {
+    setDownloading(true);
+    setSaveError(null);
+    try {
+      const { blob, filename } = await postMortemApi.exportMarkdown(number);
+      const href = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = href;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(href);
+    } catch (err) {
+      setSaveError(err);
+    } finally {
+      setDownloading(false);
+    }
+  }
 
   async function save(status) {
     setBusy(status ?? 'save');
@@ -257,6 +279,15 @@ export default function PostMortemPage() {
           <p>Blameless review. {published ? `Published ${formatDateTime(pm.publishedAt)}.` : 'Review and edit the draft, then publish.'}</p>
         </div>
         <div className="row">
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={downloadMarkdown}
+            disabled={downloading}
+            title={dirty ? 'Downloads the last saved version' : 'Download as a Markdown file'}
+          >
+            {downloading ? 'Preparing…' : 'Download .md'}
+          </button>
           {!published && (
             <button type="button" className="btn" onClick={regenerate} disabled={Boolean(busy)}>
               {busy === 'regenerate' ? 'Regenerating…' : 'Regenerate'}

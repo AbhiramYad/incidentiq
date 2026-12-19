@@ -8,6 +8,7 @@ const controller = require('../controllers/postmortem.controller');
 const router = Router({ mergeParams: true });
 
 router.get('/', validate({ params: numberParams }), controller.get);
+router.get('/export', validate({ params: numberParams }), controller.exportMarkdown);
 router.post('/', validate({ params: numberParams, body: v.generateSchema }), controller.generate);
 router.patch('/', validate({ params: numberParams, body: v.updatePostMortemSchema }), controller.update);
 router.post('/action-items', validate({ params: numberParams, body: v.createActionItemSchema }), controller.addActionItem);

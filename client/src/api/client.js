@@ -65,3 +65,27 @@ export async function request(path, { method = 'GET', body, query } = {}) {
   }
   return payload;
 }
+
+/**
+ * Fetches a file (not JSON) with the token, e.g. a Markdown export.
+ * Returns { blob, filename }; errors become ApiError like request().
+ */
+export async function download(path) {
+  const token = tokenStore.get();
+  let response;
+  try {
+    response = await fetch(new URL(`/api${path}`, window.location.origin), {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+  } catch {
+    throw new ApiError(0, 'Cannot reach the server. Is the API running?');
+  }
+  if (!response.ok) {
+    const payload = await response.json().catch(() => null);
+    if (response.status === 401 && token) onUnauthorized();
+    throw new ApiError(response.status, payload?.error?.message ?? `Download failed (${response.status})`, payload?.error?.details);
+  }
+  const disposition = response.headers.get('Content-Disposition') ?? '';
+  const filename = disposition.match(/filename="([^"]+)"/)?.[1] ?? 'download';
+  return { blob: await response.blob(), filename };
+}

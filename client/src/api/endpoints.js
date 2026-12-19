@@ -1,4 +1,4 @@
-import { request } from './client';
+import { download, request } from './client';
 
 const inc = (number) => `/incidents/${number}`;
 
@@ -27,6 +27,7 @@ export const postMortemApi = {
   addItem: (number, body) => request(`${inc(number)}/postmortem/action-items`, { method: 'POST', body }).then((r) => r.data),
   updateItem: (number, id, body) => request(`${inc(number)}/postmortem/action-items/${id}`, { method: 'PATCH', body }).then((r) => r.data),
   removeItem: (number, id) => request(`${inc(number)}/postmortem/action-items/${id}`, { method: 'DELETE' }).then((r) => r.data),
+  exportMarkdown: (number) => download(`${inc(number)}/postmortem/export`),
 };
 
 export const dashboardApi = {

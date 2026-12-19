@@ -1,7 +1,8 @@
 const { describe, test, beforeEach, afterEach, mock } = require('node:test');
 const assert = require('node:assert/strict');
 const { useTestDb } = require('../helpers/db');
-const { registerUser, client, sendAlerts, alert } = require('../helpers/api');
+const request = require('supertest');
+const { app, registerUser, client, sendAlerts, alert } = require('../helpers/api');
 const { assertFieldErrors, assertStatus } = require('../helpers/assertions');
 const ai = require('../../src/services/ai.service');
 
@@ -167,5 +168,43 @@ describe('Action items', () => {
     await api.post(url(n));
     assertStatus(await api.patch(`${url(n)}/action-items/64b7f0c2a1b2c3d4e5f60718`, { done: true }), 404);
     assertFieldErrors(await api.patch(`${url(n)}/action-items/nope`, { done: true }), ['itemId']);
+  });
+});
+
+describe('Markdown export', () => {
+  const exportUrl = (n) => `${url(n)}/export`;
+
+  test('requires login', async () => {
+    assertStatus(await request(app).get(exportUrl(1)), 401);
+  });
+
+  test('404 for an unknown incident, and before a post-mortem is written', async () => {
+    assertStatus(await api.get(exportUrl(99)), 404);
+    const n = await resolvedIncident();
+    const res = await api.get(exportUrl(n));
+    assertStatus(res, 404);
+    assert.match(res.body.error.message, /No post-mortem yet/);
+  });
+
+  test('downloads the post-mortem as a Markdown file', async () => {
+    const n = await resolvedIncident();
+    const pm = (await api.post(url(n))).body.data;
+    await api.patch(`${url(n)}/action-items/${pm.actionItems[0]._id}`, { done: true });
+    await api.post(`${url(n)}/action-items`, { title: 'Move reports to a read replica', owner: 'Ravi', dueDate: '2099-01-31' });
+
+    const res = await api.get(exportUrl(n));
+    assertStatus(res, 200);
+    assert.match(res.headers['content-type'], /^text\/markdown; charset=utf-8/);
+    assert.equal(res.headers['content-disposition'], 'attachment; filename="INC-001-postmortem.md"');
+
+    const md = res.text;
+    assert.match(md, /^# Post-mortem: INC-001 /);
+    assert.match(md, /\*\*Status:\*\* Draft/);
+    assert.ok(md.includes(pm.summary), 'contains the summary');
+    assert.match(md, /\| Time to resolve \| \S+/);
+    assert.match(md, /## What went well\n\n- /);
+    assert.match(md, /## What went wrong\n\n- /);
+    assert.match(md, /- \[x\] /);
+    assert.match(md, /- \[ \] Move reports to a read replica \(owner: Ravi, due 2099-01-31\)/);
   });
 });

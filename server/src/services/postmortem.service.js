@@ -266,6 +266,78 @@ async function removeActionItem(number, itemId) {
   return pm;
 }
 
+/* ------------------------------------------------------------------ *
+ * Markdown export                                                    *
+ * ------------------------------------------------------------------ */
+const mdDate = (d) => (d ? `${new Date(d).toISOString().slice(0, 16).replace('T', ' ')} UTC` : '—');
+const mdList = (items) => (items?.length ? items.map((x) => `- ${x}`).join('\n') : '_None recorded._');
+const mdText = (text) => (text?.trim() ? text.trim() : '_Not written yet._');
+
+/**
+ * Pure function: post-mortem → Markdown. Uses the facts stored on the post-mortem
+ * (computed when it was generated), so the export matches what the page shows.
+ */
+function formatPostMortemMarkdown(incident, pm) {
+  const f = pm.facts ?? {};
+  const items = pm.actionItems?.length
+    ? pm.actionItems
+        .map((item) => {
+          const meta = [item.owner && `owner: ${item.owner}`, item.dueDate && `due ${new Date(item.dueDate).toISOString().slice(0, 10)}`].filter(Boolean);
+          return `- [${item.done ? 'x' : ' '}] ${item.title}${meta.length ? ` (${meta.join(', ')})` : ''}`;
+        })
+        .join('\n')
+    : '_None._';
+
+  return [
+    `# Post-mortem: ${incident.key} ${incident.title}`,
+    '',
+    `**Status:** ${pm.status === 'published' ? `Published ${mdDate(pm.publishedAt)}` : 'Draft'} · **Severity:** ${incident.severity}`,
+    '',
+    '## Facts',
+    '',
+    '| | |',
+    '|---|---|',
+    `| Started | ${mdDate(f.startedAt)} |`,
+    `| Time to acknowledge | ${f.timeToAcknowledgeMin == null ? 'Not acknowledged' : formatMinutes(f.timeToAcknowledgeMin)} |`,
+    `| Time to resolve | ${formatMinutes(f.timeToResolveMin)} |`,
+    `| Services | ${f.services?.length ? f.services.join(', ') : '—'} |`,
+    `| Alerts | ${f.alertCount ?? 0} unique, ${f.eventCount ?? 0} notifications |`,
+    '',
+    '## Summary',
+    '',
+    mdText(pm.summary),
+    '',
+    '## Impact',
+    '',
+    mdText(pm.impact),
+    '',
+    '## Root cause',
+    '',
+    mdText(pm.rootCause),
+    '',
+    '## What went well',
+    '',
+    mdList(pm.whatWentWell),
+    '',
+    '## What went wrong',
+    '',
+    mdList(pm.whatWentWrong),
+    '',
+    '## Action items',
+    '',
+    items,
+    '',
+    '---',
+    '_Exported from IncidentIQ. Facts are computed from the incident record._',
+    '',
+  ].join('\n');
+}
+
+async function exportMarkdown(number) {
+  const { incident, pm } = await findForIncident(number);
+  return { filename: `${incident.key}-postmortem.md`, markdown: formatPostMortemMarkdown(incident, pm) };
+}
+
 module.exports = {
   generate,
   get,
@@ -276,4 +348,6 @@ module.exports = {
   computeFacts,
   templatePostMortem,
   postMortemOutputSchema,
+  formatPostMortemMarkdown,
+  exportMarkdown,
 };

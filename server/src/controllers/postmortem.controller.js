@@ -27,4 +27,15 @@ async function removeActionItem(req, res) {
   res.json({ data: await service.removeActionItem(number, itemId) });
 }
 
-module.exports = { generate, get, update, addActionItem, updateActionItem, removeActionItem };
+/** Sends the post-mortem as a Markdown file download. */
+async function exportMarkdown(req, res) {
+  const { filename, markdown } = await service.exportMarkdown(req.valid.params.number);
+  res.set({
+    'Content-Type': 'text/markdown; charset=utf-8',
+    'Content-Disposition': `attachment; filename="${filename}"`,
+    'Cache-Control': 'no-store',
+  });
+  res.send(markdown);
+}
+
+module.exports = { generate, get, update, addActionItem, updateActionItem, removeActionItem, exportMarkdown };

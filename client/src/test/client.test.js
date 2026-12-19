@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { ApiError, request, setUnauthorizedHandler, tokenStore } from '../api/client';
+import { ApiError, download, request, setUnauthorizedHandler, tokenStore } from '../api/client';
 
 const respond = (status, body) => vi.fn(async () => new Response(body === undefined ? '' : JSON.stringify(body), { status }));
 
@@ -44,5 +44,30 @@ describe('api client', () => {
     vi.stubGlobal('fetch', respond(401, { error: { message: 'Session expired' } }));
     await request('/incidents').catch(() => {});
     expect(onUnauthorized).toHaveBeenCalledOnce();
+  });
+});
+
+describe('download', () => {
+  test('returns the file and the name from Content-Disposition', async () => {
+    tokenStore.set('abc');
+    const fetchMock = vi.fn(async () =>
+      new Response('# Post-mortem', {
+        status: 200,
+        headers: { 'Content-Type': 'text/markdown', 'Content-Disposition': 'attachment; filename="INC-001-postmortem.md"' },
+      })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const { blob, filename } = await download('/incidents/1/postmortem/export');
+    expect(filename).toBe('INC-001-postmortem.md');
+    expect(await blob.text()).toBe('# Post-mortem');
+    expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe('Bearer abc');
+  });
+
+  test('turns an error response into ApiError', async () => {
+    vi.stubGlobal('fetch', respond(404, { error: { message: 'No post-mortem yet for incident #1' } }));
+    const err = await download('/incidents/1/postmortem/export').catch((e) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect(err.status).toBe(404);
+    expect(err.message).toMatch(/No post-mortem yet/);
   });
 });
