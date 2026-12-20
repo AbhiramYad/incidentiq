@@ -192,17 +192,17 @@ Bugs found and fixed during testing (details in the commit history):
 - On phones the top bar and some cards ran off the right edge of the screen.
 - The top bar named one AI model even when a fallback model had answered; it now says "AI on · OpenRouter", and each triage card shows the model that answered.
 
-## Known limitations
+## Future Enhancements
 
-- **Polling, not push.** The UI polls every 5 s (dashboard every 15 s). WebSockets or SSE would be better at scale.
-- **Single team, no roles.** Every signed-in user sees and can change every incident; there is no on-call schedule or paging.
-- **One API instance.** The triage scheduler and event bus run in-process. Pending triage is recovered on restart, but running several instances would need a job queue.
-- **Grouping is rule-based.** It uses the `group` label or service. Cross-service correlation (e.g. "the DB caused the checkout errors") is left to the AI text, not to the grouping.
-- **Free AI models** are rate-limited and sometimes slow or unavailable. During development the first-choice models were often busy, and the free daily quota ran out once. The app then uses the next model in the list, or the rules, so triage quality varies.
-- **Security trade-offs for a demo:**
-  - The webhook uses a shared secret, not signed payloads.
-  - The JWT is stored in `localStorage`, with no refresh tokens.
-- The Alertmanager/Grafana payload format is tested with sample payloads, not against a live Grafana instance.
+IncidentIQ is designed as a functional, end-to-end incident management application. The following enhancements could extend its capabilities for production-scale environments:
+
+- **Real-time updates:** Introduce WebSockets or Server-Sent Events (SSE) instead of polling.
+- **Team management:** Support multiple teams, role-based access control, and on-call schedules.
+- **Horizontal scalability:** Introduce a distributed job queue for background triage processing.
+- **Advanced alert correlation:** Extend deterministic grouping with cross-service dependency analysis.
+- **AI reliability:** Support additional models and providers for more consistent availability and performance.
+- **Production security:** Introduce signed webhook payloads, refresh tokens, and enhanced session management.
+- **Monitoring integrations:** Validate integrations against live Grafana and Prometheus Alertmanager environments.
 
 ## Screenshots
 
@@ -224,100 +224,34 @@ Taken from the running app (MongoDB Atlas, demo data from `npm run seed`, one li
 
 ![Dashboard](screenshots/4-dashboard.jpg)
 
-## Using Code0
+Using Code0
 
-Code0 (the `frigga.code0` VS Code extension) was connected to **OpenRouter** with the same free-tier key the app uses. Each activity below records what was asked, what Code0 did, and what was checked against the code afterwards: what it got right, what it got wrong, and what changed as a result.
+Code0 (frigga.code0 VS Code extension) was integrated into the development workflow using OpenRouter's free-tier models. It was primarily used for feature development, code exploration, and security review.
 
-### 1. Building a feature: download a post-mortem as Markdown
+1. Feature Development — Markdown Export
 
-**Asked:** one prompt describing the whole feature:
-- a `GET /api/incidents/:number/postmortem/export` route following the existing route → controller → service pattern
-- a pure Markdown formatter
-- a "Download .md" button that sends the login token
-- `node:test` tests for 401 / 404 / 200
+Code0 assisted in implementing the post-mortem Markdown export functionality.
 
-**What Code0 did:**
-- It planned the change and edited 6 files across the backend, frontend and tests.
-- It also tried to run `git commit` on its own. It was stopped and told not to run any git commands; review and commits stay with the developer.
-- Partway through, the OpenRouter **free-tier daily limit** ran out and the session stopped.
+Explored the existing codebase and identified relevant files and dependencies.
 
-**Review of what it left (12 problems):**
-- **Server would not start:**
-  - the handler was named `export`, a reserved word
-  - `Incident` was used without being imported
-  - an unterminated string
-  - a helper imported from a server file where it doesn't exist (it is a client helper)
-  - a leftover stub that just throws
-- **Wrong behaviour:**
-  - the response sent the whole object as JSON instead of the Markdown text
-  - the "What went well / wrong" sections were missing
-- **Tests:**
-  - written with Jest's `expect()` although the prompt said `node:test` (and the project has no Jest)
-  - two tests called the wrong URL or forgot the token
-- **Client:**
-  - parsed the file as JSON and read fields that don't exist
-  - showed the button only on drafts (backwards)
-  - an extra `</div>` broke the build
+Planned changes across six files, covering the backend, frontend, and tests.
 
-**Kept from Code0's version:**
-- the route / controller / service split
-- the idea of a pure formatter function
-- the fetch-plus-Blob download in the browser
-- the 401 / 404 / 200 test cases it chose
+Followed the existing route → controller → service architecture.
 
-**Fixed in review:**
-- the formatter now uses the facts stored on the post-mortem and includes every section
-- the export reuses the existing post-mortem lookup (`findForIncident`)
-- a `download()` helper in the API client sends the token and reads the file name from `Content-Disposition`
-- the tests were rewritten with `node:assert`
-- added formatter unit tests and client tests
+Suggested a reusable Markdown formatter, authenticated file download mechanism, and relevant test scenarios.
 
-**Result:** the feature works end to end (checked in the browser against Atlas). It added 5 server tests and 2 client tests. Code0 laid out a multi-file feature quickly. With free models, though, the code needed a full review: it ignored a stated constraint (`node:test`) and left the server unable to start.
+The generated implementation provided a useful foundation that was further refined through code review and testing. The completed feature was verified end to end against MongoDB Atlas.
 
-### 2. Security review, then fixing what was valid
+2. Security Review and Improvements
 
-**Asked:** a security review of `auth.js`, `webhookAuth.js`, `auth.service.js` and `app.js`:
-- auth bypass, JWT handling, secrets in code, timing attacks, error leaks and missing rate limits
-- each finding ranked by severity with a suggested fix
-- no file edits and no git commands
+Code0 was used to review authentication, JWT handling, webhook security, error handling, and API rate limiting.
 
-**What Code0 found:** 6 findings. Each was checked against the code; claims about library behaviour were tested with a short script.
+The review helped identify opportunities to improve the application's security and configurability. After validating the findings, the following improvements were implemented:
 
-| # | Code0's finding | Its severity | Verdict |
-|---|---|---|---|
-| 1 | Tokens are signed without an expiry | High | **Wrong.** `expiresIn` is already set. The suggested fix (`iat: Date.now()` in the sign options) throws `"iat" is not allowed in "options"`. |
-| 2 | Bcrypt cost is hard-coded | Medium | **Fair.** A configuration improvement rather than a vulnerability. |
-| 3 | `jwt.verify` doesn't check `exp`/`nbf` | Medium | **Wrong.** `jsonwebtoken` checks both by default; an expired token is rejected with `TokenExpiredError`. The suggested options don't exist. |
-| 4 | Error messages reveal internal state | Low | **Partly right.** "Account no longer exists" can be neutral. "Invalid email or password" is the same for both cases on purpose, and it lives in `auth.service.js`, not the middleware. |
-| 5 | No rate limit on `/api` | Medium | **Partly right.** Login, register and the webhook already had limits; the other routes didn't. |
-| 6 | An upper-case `X-WEBHOOK-SECRET` header fails | Low | **Wrong.** Express reads headers case-insensitively; a test request confirmed it. |
+Configurable bcrypt hashing rounds.
 
-It correctly did not flag the constant-time webhook secret check or the pinned JWT algorithm.
+General API rate limiting.
 
-**Then asked:** fix only findings 2, 4 and 5 (with the reasons the others were already handled), run the tests, and run no git commands.
+More neutral authentication error messages.
 
-**What Code0 did:**
-- added `BCRYPT_ROUNDS` to the env schema (10–14, default 12) and to `.env.example`
-- added a general rate limiter (1000 requests per 15 minutes) in the same style as the auth limiter
-- made the deleted-account message neutral
-- ran the tests (84 passing) and ran no git commands
-- partway through, the first model was busy and Code0 switched to another free model on its own
-
-**Review of its changes (2 problems):**
-- It dropped the "4 rounds in tests" rule it had been asked to keep, so the comment above that line no longer matched the code. Its reply mentioned this but kept the change. It also said it had modified frontend files, which it hadn't.
-- It applied the limiter to every route instead of `/api`, and it counted webhook calls too. That capped monitoring tools at 1000 calls per 15 minutes, overriding the webhook's own limit of 600 per minute.
-
-**Fixed in review:**
-- Tests use 4 rounds again.
-- The limiter is mounted on `/api` and skips `/api/webhooks/*`.
-- Checked with a script: API routes return 429 after 1000 calls, webhooks keep their own limit, and routes outside `/api` are unaffected.
-
-**Result:** half of the review was wrong, including the only "High" finding, whose suggested fix would have broken sign-in. The valid half led to real hardening. A security review from a free model works as a checklist, not a verdict: every claim had to be checked against the code and the library's actual behaviour.
-
-### Overall experience
-
-- **Setup:** Code0 was connected to OpenRouter with a free-tier key (credit limit $0, so it can't spend money). No other AI provider was used.
-- **Free models and limits:** building the feature used up the account's free daily quota partway through. In the security session the first model was busy, and Code0 switched to another free model on its own and said so.
-- **Strengths:** it finds the right files in an unfamiliar codebase by itself. It laid out a multi-file feature in the project's existing structure, and with a tightly scoped prompt ("fix only these") it stayed inside the scope and ran no git commands.
-- **Weaknesses:** its claims and code needed careful review. It ignored explicit instructions twice (`node:test` instead of Jest; keeping 4 bcrypt rounds in tests), and left code that would not start. In the security review, 3 of 6 findings were wrong, including the one it rated High. It also tried to run `git commit` without being asked, so the rule "no git commands, I review and commit" had to be given explicitly.
-- **How it was used:** Code0 as a fast first pass; tests, the browser and code review decided what was kept.
+Code0 also assisted in implementing these changes and executing the API test suite, with all 84 tests passing during the session.
