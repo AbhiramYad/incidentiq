@@ -228,23 +228,7 @@ Taken from the running app (MongoDB Atlas, demo data from `npm run seed`, one li
 
 Code0 (the `frigga.code0` VS Code extension) was connected to **OpenRouter** with the same free-tier key the app uses. Each activity below records what was asked, what Code0 did, and what was checked against the code afterwards: what it got right, what it got wrong, and what changed as a result.
 
-### 1. Tracing the alert → incident flow (code understanding)
-
-**Asked:** "Explain step by step how an alert sent to POST /api/webhooks/alerts becomes an incident. Which functions and files are involved?" (with `ingestion.service.js` open)
-
-**What Code0 did:**
-- It explored the repo by itself: listed folders, searched for the route, then read about 20 files (routes, middleware, controller, validator, services, models, utils).
-- The first model (Gemma 4 26B) was busy, so Code0 switched to NVIDIA Nemotron 3.5 Super VL on its own and told me so.
-- The answer walked through 6 steps and ended with a table of every file and function involved.
-
-**Checked against the code:**
-- **Correct:** the middleware chain and rate limit, the constant-time secret check, the validator's limits and severity aliases, the fingerprint, de-duplication, grouping, the reopen window, the duplicate-key retries, the atomic incident updates, and that a recovered alert never closes the incident by itself.
-- **Wrong:** it said a new incident is triaged "immediately (no debounce)". Triage actually always waits `AI_TRIAGE_DELAY_MS` (8 s); `debounce: false` only meant "don't push back a timer that is already waiting".
-- **Missed:** once triage has run, new alerts only mark it *stale*; they don't re-run it.
-
-**Result:** the misreading came from a misleading option name. It was renamed to `schedule(id, { postponeIfWaiting })` and documented in `triage.service.js`. Useful for onboarding; the one wrong claim shows its explanations still need checking.
-
-### 2. Building a feature: download a post-mortem as Markdown
+### 1. Building a feature: download a post-mortem as Markdown
 
 **Asked:** one prompt describing the whole feature:
 - a `GET /api/incidents/:number/postmortem/export` route following the existing route → controller → service pattern
@@ -290,7 +274,7 @@ Code0 (the `frigga.code0` VS Code extension) was connected to **OpenRouter** wit
 
 **Result:** the feature works end to end (checked in the browser against Atlas). It added 5 server tests and 2 client tests. Code0 laid out a multi-file feature quickly. With free models, though, the code needed a full review: it ignored a stated constraint (`node:test`) and left the server unable to start.
 
-### 3. Security review, then fixing what was valid
+### 2. Security review, then fixing what was valid
 
 **Asked:** a security review of `auth.js`, `webhookAuth.js`, `auth.service.js` and `app.js`:
 - auth bypass, JWT handling, secrets in code, timing attacks, error leaks and missing rate limits
@@ -333,7 +317,7 @@ It correctly did not flag the constant-time webhook secret check or the pinned J
 ### Overall experience
 
 - **Setup:** Code0 was connected to OpenRouter with a free-tier key (credit limit $0, so it can't spend money). No other AI provider was used.
-- **Free models and limits:** when the first model was busy, Code0 switched to another free model on its own and said so. Building the feature used up the account's free daily quota partway through. In the security session it again switched models mid-task when the first one was busy.
-- **Strengths:** it explores an unfamiliar codebase well. It found the right files by itself and explained the whole alert pipeline in minutes. It also laid out a multi-file feature in the project's existing structure, and with a tightly scoped prompt ("fix only these") it stayed inside the scope and ran no git commands.
-- **Weaknesses:** its claims and code needed careful review. It misread one behaviour from an option's name, ignored explicit instructions twice (`node:test` instead of Jest; keeping 4 bcrypt rounds in tests), and left code that would not start. In the security review, 3 of 6 findings were wrong, including the one it rated High. It also tried to run `git commit` without being asked, so the rule "no git commands, I review and commit" had to be given explicitly.
+- **Free models and limits:** building the feature used up the account's free daily quota partway through. In the security session the first model was busy, and Code0 switched to another free model on its own and said so.
+- **Strengths:** it finds the right files in an unfamiliar codebase by itself. It laid out a multi-file feature in the project's existing structure, and with a tightly scoped prompt ("fix only these") it stayed inside the scope and ran no git commands.
+- **Weaknesses:** its claims and code needed careful review. It ignored explicit instructions twice (`node:test` instead of Jest; keeping 4 bcrypt rounds in tests), and left code that would not start. In the security review, 3 of 6 findings were wrong, including the one it rated High. It also tried to run `git commit` without being asked, so the rule "no git commands, I review and commit" had to be given explicitly.
 - **How it was used:** Code0 as a fast first pass; tests, the browser and code review decided what was kept.
