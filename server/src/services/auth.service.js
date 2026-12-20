@@ -4,8 +4,8 @@ const env = require('../config/env');
 const User = require('../models/User');
 const ApiError = require('../utils/ApiError');
 
-// Fewer rounds in tests keeps the suite fast; 12 is a sensible production cost.
-const BCRYPT_ROUNDS = env.NODE_ENV === 'test' ? 4 : 12;
+// Fewer rounds in tests keeps the suite fast; otherwise BCRYPT_ROUNDS from the environment (default 12).
+const BCRYPT_ROUNDS = env.NODE_ENV === 'test' ? 4 : env.BCRYPT_ROUNDS;
 
 function signToken(user) {
   return jwt.sign({ sub: user._id.toString() }, env.JWT_SECRET, {

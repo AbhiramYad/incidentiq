@@ -19,7 +19,7 @@ async function requireAuth(req, _res, next) {
 
   // The user may have been deleted after the token was issued.
   const user = await User.findById(payload.sub);
-  if (!user) throw ApiError.unauthorized('Account no longer exists');
+  if (!user) throw ApiError.unauthorized('Invalid authentication token');
 
   req.user = user;
   next();

@@ -30,7 +30,7 @@ A built-in **outage simulator** stands in for a real monitoring tool, so the who
 | Post-mortems | Draft from AI or template, edit, publish (summary, impact and root cause required). Regenerating keeps completed action items. Download any post-mortem as a Markdown file. |
 | Action items | Title, owner, due date (not in the past), done/undone, delete. Overdue items are flagged on the dashboard. |
 | Dashboard | Active incidents, MTTA, MTTR, noise reduction (notifications → incidents), incidents per day by severity (chart + table view), noisiest alerts, open action items, AI triage stats. |
-| Auth | Register / login with JWT, bcrypt password hashing, rate-limited auth routes, the same error for unknown email and wrong password. |
+| Auth | Register / login with JWT, bcrypt password hashing, rate-limited auth routes plus a general API rate limit, configurable bcrypt cost, the same error for unknown email and wrong password. |
 | Simulator | Three scenarios (database overload, bad deploy, disk full) that send realistic alert storms over ~12 seconds, plus a "recover" signal. |
 
 ## Tech stack
@@ -105,6 +105,7 @@ Edit `server/.env`:
 | `MONGODB_URI` | Atlas connection string, e.g. `mongodb+srv://<db-user>:<db-password>@<cluster>.mongodb.net/incidentiq?retryWrites=true&w=majority`. In Atlas, allow your IP under **Network Access**. |
 | `JWT_SECRET` | At least 32 random characters: `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"` |
 | `WEBHOOK_SECRET` | At least 16 characters; monitoring tools send it in `X-Webhook-Secret` |
+| `BCRYPT_ROUNDS` | Password hashing cost, 10–14 (default 12; tests always use 4) |
 | `OPENROUTER_API_KEY` | Optional. Create one at openrouter.ai → Keys |
 | `AI_MODEL`, `AI_FALLBACK_MODELS` | Free models tried in order |
 | `AUTO_TRIAGE`, `AI_TRIAGE_DELAY_MS` | Triage runs this long after the last related alert (default 8 s) |
@@ -289,10 +290,50 @@ Code0 (the `frigga.code0` VS Code extension) was connected to **OpenRouter** wit
 
 **Result:** the feature works end to end (checked in the browser against Atlas). It added 5 server tests and 2 client tests. Code0 laid out a multi-file feature quickly. With free models, though, the code needed a full review: it ignored a stated constraint (`node:test`) and left the server unable to start.
 
+### 3. Security review, then fixing what was valid
+
+**Asked:** a security review of `auth.js`, `webhookAuth.js`, `auth.service.js` and `app.js`:
+- auth bypass, JWT handling, secrets in code, timing attacks, error leaks and missing rate limits
+- each finding ranked by severity with a suggested fix
+- no file edits and no git commands
+
+**What Code0 found:** 6 findings. Each was checked against the code; claims about library behaviour were tested with a short script.
+
+| # | Code0's finding | Its severity | Verdict |
+|---|---|---|---|
+| 1 | Tokens are signed without an expiry | High | **Wrong.** `expiresIn` is already set. The suggested fix (`iat: Date.now()` in the sign options) throws `"iat" is not allowed in "options"`. |
+| 2 | Bcrypt cost is hard-coded | Medium | **Fair.** A configuration improvement rather than a vulnerability. |
+| 3 | `jwt.verify` doesn't check `exp`/`nbf` | Medium | **Wrong.** `jsonwebtoken` checks both by default; an expired token is rejected with `TokenExpiredError`. The suggested options don't exist. |
+| 4 | Error messages reveal internal state | Low | **Partly right.** "Account no longer exists" can be neutral. "Invalid email or password" is the same for both cases on purpose, and it lives in `auth.service.js`, not the middleware. |
+| 5 | No rate limit on `/api` | Medium | **Partly right.** Login, register and the webhook already had limits; the other routes didn't. |
+| 6 | An upper-case `X-WEBHOOK-SECRET` header fails | Low | **Wrong.** Express reads headers case-insensitively; a test request confirmed it. |
+
+It correctly did not flag the constant-time webhook secret check or the pinned JWT algorithm.
+
+**Then asked:** fix only findings 2, 4 and 5 (with the reasons the others were already handled), run the tests, and run no git commands.
+
+**What Code0 did:**
+- added `BCRYPT_ROUNDS` to the env schema (10–14, default 12) and to `.env.example`
+- added a general rate limiter (1000 requests per 15 minutes) in the same style as the auth limiter
+- made the deleted-account message neutral
+- ran the tests (84 passing) and ran no git commands
+- partway through, the first model was busy and Code0 switched to another free model on its own
+
+**Review of its changes (2 problems):**
+- It dropped the "4 rounds in tests" rule it had been asked to keep, so the comment above that line no longer matched the code. Its reply mentioned this but kept the change. It also said it had modified frontend files, which it hadn't.
+- It applied the limiter to every route instead of `/api`, and it counted webhook calls too. That capped monitoring tools at 1000 calls per 15 minutes, overriding the webhook's own limit of 600 per minute.
+
+**Fixed in review:**
+- Tests use 4 rounds again.
+- The limiter is mounted on `/api` and skips `/api/webhooks/*`.
+- Checked with a script: API routes return 429 after 1000 calls, webhooks keep their own limit, and routes outside `/api` are unaffected.
+
+**Result:** half of the review was wrong, including the only "High" finding, whose suggested fix would have broken sign-in. The valid half led to real hardening. A security review from a free model works as a checklist, not a verdict: every claim had to be checked against the code and the library's actual behaviour.
+
 ### Overall experience
 
 - **Setup:** Code0 was connected to OpenRouter with a free-tier key (credit limit $0, so it can't spend money). No other AI provider was used.
-- **Free models and limits:** when the first model was busy, Code0 switched to another free model on its own and said so. Building the feature used up the account's free daily quota partway through.
-- **Strengths:** it explores an unfamiliar codebase well. It found the right files by itself and explained the whole alert pipeline in minutes. It also laid out a multi-file feature in the project's existing structure.
-- **Weaknesses:** its claims and code needed careful review. It misread one behaviour from an option's name, ignored an explicit instruction (`node:test`, not Jest), and left code that would not start. It also tried to run `git commit` without being asked, so the rule "no git commands, I review and commit" had to be given explicitly.
+- **Free models and limits:** when the first model was busy, Code0 switched to another free model on its own and said so. Building the feature used up the account's free daily quota partway through. In the security session it again switched models mid-task when the first one was busy.
+- **Strengths:** it explores an unfamiliar codebase well. It found the right files by itself and explained the whole alert pipeline in minutes. It also laid out a multi-file feature in the project's existing structure, and with a tightly scoped prompt ("fix only these") it stayed inside the scope and ran no git commands.
+- **Weaknesses:** its claims and code needed careful review. It misread one behaviour from an option's name, ignored explicit instructions twice (`node:test` instead of Jest; keeping 4 bcrypt rounds in tests), and left code that would not start. In the security review, 3 of 6 findings were wrong, including the one it rated High. It also tried to run `git commit` without being asked, so the rule "no git commands, I review and commit" had to be given explicitly.
 - **How it was used:** Code0 as a fast first pass; tests, the browser and code review decided what was kept.

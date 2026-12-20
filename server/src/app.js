@@ -1,4 +1,5 @@
 const express = require('express');
+const { rateLimit } = require('express-rate-limit');
 const helmet = require('helmet');
 const cors = require('cors');
 const morgan = require('morgan');
@@ -15,7 +16,16 @@ function createApp() {
   app.use(express.json({ limit: '200kb' }));
   if (env.NODE_ENV === 'development') app.use(morgan('dev'));
 
-  app.use('/api', routes);
+  // General limit for the API. Webhooks have their own, higher limit (webhook.routes.js). Skipped in tests.
+  const apiLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 1000,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    skip: (req) => env.NODE_ENV === 'test' || req.path.startsWith('/webhooks/'),
+    message: { error: { message: 'Too many requests. Please slow down.' } },
+  });
+  app.use('/api', apiLimiter, routes);
 
   app.use(notFound);
   app.use(errorHandler);

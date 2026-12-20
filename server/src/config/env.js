@@ -23,6 +23,9 @@ const envSchema = z.object({
   JWT_EXPIRES_IN: z.string().default('1d'),
   CLIENT_ORIGIN: z.string().default('http://localhost:5173'),
 
+  // Bcrypt password hashing rounds (10–14, default 12; 4 in test).
+  BCRYPT_ROUNDS: z.coerce.number().int().min(10).max(14).default(12),
+
   // Shared secret monitoring tools must send in the X-Webhook-Secret header.
   WEBHOOK_SECRET: z.string().min(16, 'WEBHOOK_SECRET must be at least 16 characters'),
 
